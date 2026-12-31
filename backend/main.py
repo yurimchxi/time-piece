@@ -427,5 +427,14 @@ def reset():
     db.clear()
 
 
+class Screen(StaticFiles):
+    """첫 화면(html)은 매번 새로 확인하게 해서, 다시 빌드하면 바로 새 화면이 보이게 한다."""
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if (HERE.parent / "frontend" / "dist").is_dir():
-    app.mount("/", StaticFiles(directory=HERE.parent / "frontend" / "dist", html=True))
+    app.mount("/", Screen(directory=HERE.parent / "frontend" / "dist", html=True))

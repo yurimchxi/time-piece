@@ -222,3 +222,8 @@ fieldset small { display: block; margin-top: 6px }
 .scan { display: grid; gap: 12px } .scan li { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px }
 .scan fieldset { display: grid; gap: 8px } .scan fieldset:disabled { opacity: .45 }
 .form .use { display: flex; align-items: center; gap: 8px; min-height: 40px } .use input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--blue) }
+
+/* 알림을 확인할 때까지 화면 가장자리가 깜빡인다 */
+.timer.calling::before { content: ''; position: fixed; inset: 0; pointer-events: none; border: 14px solid var(--blue); animation: call 1.6s ease-in-out infinite alternate }
+@keyframes call { from { opacity: .1 } to { opacity: .9 } }
+@media (prefers-reduced-motion: reduce) { .timer.calling::before { animation: none } }
