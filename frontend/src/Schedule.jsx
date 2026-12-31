@@ -1,13 +1,15 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Camera, Plus } from 'lucide-react'
 import { api, DAYS, dayString } from './api'
 import { Choices, Empty, Form, Sheet } from './ui'
+import Scan from './Scan'
 
 const todayIndex = () => (new Date().getDay() + 6) % 7
 
-export default function Schedule({ state, refresh }) {
+export default function Schedule({ state, refresh, setToast }) {
   const [day, setDay] = useState(todayIndex)
   const [edit, setEdit] = useState(null)
+  const [scan, setScan] = useState(false)
   const date = new Date()
   date.setDate(date.getDate() + day - todayIndex())
   const list = state.events.filter((e) => e.date === dayString(date) || e.days.split(',').includes(String(day)))
@@ -15,13 +17,16 @@ export default function Schedule({ state, refresh }) {
   const later = state.events.filter((e) => e.date && !(e.date >= shift(-todayIndex()) && e.date <= shift(6 - todayIndex())) && e.date >= dayString())
 
   return <>
-    <div className="head"><h1>일정</h1><button className="btn" onClick={() => setEdit({})}><Plus size={17} />일정 추가</button></div>
+    <div className="head"><h1>일정</h1><div className="actions">
+      {state.ai && <button className="btn soft" onClick={() => setScan(true)}><Camera size={17} />사진으로 넣기</button>}
+      <button className="btn" onClick={() => setEdit({})}><Plus size={17} />일정 추가</button></div></div>
     <div className="week" role="group" aria-label="이번 주 요일">{DAYS.map((d, i) =>
       <button key={d} aria-pressed={i === day} onClick={() => setDay(i)}>{d}<b>{Number(shift(i - todayIndex()).slice(8))}</b></button>)}</div>
     {list.length ? <ul className="list">{list.map((e) => <Item key={e.id} e={e} onClick={() => setEdit(e)} />)}</ul>
       : <Empty icon="calendar" title={`${DAYS[day]}요일은 비어 있어요`}><p>수업이나 약속을 넣으면 그 사이의 빈 시간을 계산해 드려요.</p></Empty>}
     {later.length > 0 && <><h2 className="sub">다가오는 일정</h2>
       <ul className="list">{later.map((e) => <Item key={e.id} e={e} onClick={() => setEdit(e)} />)}</ul></>}
+    {scan && <Scan {...{ state, refresh, setToast }} onClose={() => setScan(false)} />}
     {edit && <Editor e={edit} day={day} date={dayString(date)} onClose={() => setEdit(null)} refresh={refresh} />}
   </>
 }

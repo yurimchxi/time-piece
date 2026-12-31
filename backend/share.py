@@ -32,7 +32,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:12px;background:#2f66
 MINE = {"title": "내 휴대폰으로 찍어 주세요", "who": "내 데이터로 열려 있어요.",
         "note": "이 링크를 받은 사람은 내 일정을 보고 지울 수 있어요. 다른 사람에게 보내지 마세요."}
 FRIENDS = {"title": "친구에게 공유하기", "who": "QR을 보여 주거나 링크를 보내 주세요.",
-           "note": "들어온 사람마다 빈 상태로 새로 시작하고, 내 데이터는 보이지 않아요. AI를 쓰면 입력한 목표와 일정 이름이 OpenAI로 전송돼요."}
+           "note": "들어온 사람마다 빈 상태로 새로 시작하고, 내 데이터는 보이지 않아요. AI를 쓰면 입력한 목표와 일정 이름, 올린 시간표 사진이 OpenAI로 전송돼요."}
 
 
 def get_tool():

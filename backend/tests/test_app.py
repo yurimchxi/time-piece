@@ -246,6 +246,31 @@ class Api(unittest.TestCase):
         self.assertEqual([(i["key"], i["minutes"], i["reasons"]) for i in r["items"]], [("quick:0", 5, ["맞춤"])])
 
 
+    def test_scan(self):
+        photo = {"image": "data:image/jpeg;base64,AAAA"}
+        self.assertEqual(self.c.post("/api/events/scan", json=photo).status_code, 409)  # AI가 없을 때
+
+        def slot(title, days, a, b, place=""):
+            return ai.Slot(title=title, days=days, start_at=a, end_at=b, place=place)
+        slots = ai.Slots(events=[slot("수학", [2], "9:00", "10:30", "301호"), slot("수학", [0, 9], "09:00", "10:30", "301호"),
+                                 slot("거꾸로", [0], "11:00", "10:00"), slot("이상한 시간", [0], "25:00", "26:00"),
+                                 slot("요일 없음", [], "09:00", "10:00"), slot(" ", [0], "09:00", "10:00")])
+        with patch.object(ai, "enabled", return_value=True), patch.object(ai, "_ask", return_value=slots) as asked:
+            found = self.c.post("/api/events/scan", json=photo).json()["events"]
+            self.assertEqual(asked.call_args.args[3], photo["image"])
+            self.assertEqual(self.c.post("/api/events/scan", json={"image": "https://x/y.png"}).status_code, 422)
+            asked.return_value = ai.Slots(events=[])
+            r = self.c.post("/api/events/scan", json=photo)
+            self.assertEqual((r.status_code, "찾지 못했어요" in r.json()["detail"]), (422, True))
+        self.assertEqual(found, [{"title": "수학", "start_at": "09:00", "end_at": "10:30", "place": "301호", "days": [0, 2]}])
+        self.assertEqual(self.state()["events"], [])  # 확인하기 전에는 저장하지 않는다
+        bad = {**found[0], "end_at": "08:00"}
+        self.assertEqual(self.c.post("/api/events/batch", json=[found[0], bad]).status_code, 422)
+        self.assertEqual(self.state()["events"], [])
+        self.assertEqual(self.c.post("/api/events/batch", json=[{**found[0], "prep": 5}]).status_code, 201)
+        self.assertEqual([(e["title"], e["days"], e["prep"]) for e in self.state()["events"]], [("수학", "0,2", 5)])
+
+
 class ClaudeRequest(unittest.TestCase):
     def test_request_shape(self):
         """실제 호출 없이, SDK가 보내는 요청과 응답 해석을 확인한다."""
@@ -266,6 +291,9 @@ class ClaudeRequest(unittest.TestCase):
         self.assertEqual((seen["model"], seen["fallbacks"], seen["output_config"]["effort"]), ("claude-opus-5-6", "default", "low"))
         self.assertEqual(seen["output_config"]["format"]["type"], "json_schema")
         self.assertIn("server-side-fallback-2026-07-01", seen["beta"])
+        with patch.object(ai, "_client", fake):
+            ai._ask_claude("s", {}, ai.Steps, "data:image/png;base64,AAAA")
+        self.assertEqual(seen["messages"][0]["content"][0]["source"], {"type": "base64", "media_type": "image/png", "data": "AAAA"})
 
 
 class Gate(unittest.TestCase):
@@ -341,18 +369,21 @@ class Upgrade(unittest.TestCase):
 
 
 class OpenAIRequest(unittest.TestCase):
-    def ask(self, code, body):
+    def ask(self, code, body, image=None):
         def reply(req):
             self.seen = json.loads(req.content)
             return httpx.Response(code, json=body)
         with patch.dict(os.environ, {"OPENAI_API_KEY": "x"}):
-            return ai._ask_openai("s", {}, ai.Steps, httpx.MockTransport(reply))
+            return ai._ask_openai("s", {}, ai.Steps, httpx.MockTransport(reply), image)
 
     def test_request_and_errors(self):
         text = json.dumps({"steps": [{"title": "읽기", "minutes": 5, "can_do_while_moving": True, "energy": 1}]})
         out = [{"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": text}]}]
         self.assertEqual(self.ask(200, {"status": "completed", "output": out}).steps[0].title, "읽기")
         self.assertFalse(self.seen["store"])
+        self.assertEqual(self.seen["input"], "{}")
+        self.ask(200, {"status": "completed", "output": out}, "data:image/png;base64,AAAA")
+        self.assertEqual(self.seen["input"][0]["content"][1]["image_url"], "data:image/png;base64,AAAA")
         self.assertFalse(self.seen["text"]["format"]["schema"]["additionalProperties"])
         for code, body in ((401, {}), (429, {}), (500, {}), (200, {}), (200, {"status": "incomplete", "output": out})):
             with self.assertRaises(ai.AIError):

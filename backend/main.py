@@ -77,6 +77,10 @@ class EventIn(BaseModel):
                 "days": ",".join(map(str, sorted(set(self.days))))}
 
 
+class ScanIn(BaseModel):
+    image: Annotated[str, StringConstraints(max_length=8_000_000, pattern=r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$")]
+
+
 class GoalIn(BaseModel):
     title: Title
     category: Category = "공부"
@@ -244,6 +248,24 @@ def add_event(e: EventIn):
     row = {"id": new_id(), **e.row()}
     db.insert("events", [row])
     return row
+
+
+@app.post("/api/events/scan")
+def scan_events(q: ScanIn):
+    """시간표 사진을 읽어 일정 후보만 돌려준다. 사진도 일정도 저장하지 않는다."""
+    if not ai.enabled():
+        raise HTTPException(409, "AI를 연결하면 쓸 수 있어요.")
+    try:
+        return {"events": ai.read_timetable(q.image)}
+    except ai.AIError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.post("/api/events/batch", status_code=201)
+def add_events(items: Annotated[List[EventIn], Field(min_length=1, max_length=60)]):
+    """확인을 마친 일정을 한 번에 넣는다. 하나라도 잘못되면 아무것도 넣지 않는다."""
+    db.insert("events", [{"id": new_id(), **e.row()} for e in items])
+    return {"count": len(items)}
 
 
 @app.put("/api/events/{id}")

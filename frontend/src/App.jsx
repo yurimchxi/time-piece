@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Gift, Settings } from 'lucide-react'
 import { api, localNow } from './api'
+import { unlock } from './alarm'
 import { Form, Sheet } from './ui'
 import Home from './Home'
 import Schedule from './Schedule'
@@ -24,6 +25,7 @@ export default function App() {
   const [settings, setSettings] = useState(false)
   const [quit, setQuit] = useState(null) // 방금 그만둔 활동
   const [won, setWon] = useState(null) // 방금 받은 스탬프
+  const [filled, setFilled] = useState(null) // 방금 채운 조각
   const seq = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -50,6 +52,12 @@ export default function App() {
   }, [toast])
 
   useEffect(() => {
+    if (!filled) return
+    const id = setTimeout(() => setFilled(null), 3600)
+    return () => clearTimeout(id)
+  }, [filled])
+
+  useEffect(() => {
     if (session) localStorage.setItem('session', JSON.stringify(session))
     else localStorage.removeItem('session')
   }, [session])
@@ -59,24 +67,23 @@ export default function App() {
     try {
       const r = await api(...args)
       if (r?.earned) setWon(r)
+      else if (args[2]?.done && r) setFilled(r) // 목표에서 바로 체크했을 때
     } catch (e) { setToast(e.message) }
     await refresh()
   }, [refresh])
 
-  const start = (item) => { localStorage.removeItem('waiting'); setQuit(null); setSession({ item, startedAt: localNow(), since: Date.now(), spent: 0 }) }
+  const start = (item) => { unlock(); setFilled(null); localStorage.removeItem('waiting'); setQuit(null); setSession({ item, startedAt: localNow(), since: Date.now(), spent: 0 }) }
   const shared = { state, refresh, act, setToast }
 
   if (state && !state.settings.tone) return <Onboarding settings={state.settings} done={refresh} />
   if (session) return (
-    <Timer session={session} setSession={setSession}
+    <Timer session={session} setSession={setSession} analysis={state?.analysis}
       onQuit={async () => { setQuit(session.item); setSession(null); location.hash = 'home'; refresh() }}
       onDone={async (r) => {
         await refresh() // 새 할당량을 받아 온 뒤에 첫 화면으로 돌아간다
         setSession(null)
         if (r.earned) setWon(r)
-        else setToast(r.stamped ? '한 개 더 끝냈어요. 오늘 스탬프는 이미 받았어요.'
-          : state?.settings.tone === 'stick' ? `하나 끝냈어요. 할당량까지 ${r.quota - r.count}개 남았으니 이어서 하세요.`
-          : `한 조각을 채웠어요! ${r.quota - r.count}개만 더 하면 스탬프예요.`)
+        else setFilled(r)
       }} />
   )
   return (
@@ -102,9 +109,21 @@ export default function App() {
       </main>
       {settings && <SettingsSheet {...shared} setWon={setWon} onClose={() => setSettings(false)} />}
       {won && <Won p={won} {...shared} onClose={() => setWon(null)} />}
+      <div role="status">{filled && <Filled key={filled.count} p={filled} tone={state?.settings.tone} />}</div>
       <div className="toast" role="status">{toast && <span>{toast}</span>}</div>
     </div>
   )
+}
+
+// 활동 하나를 끝낼 때마다 조각이 멀리서 날아와 오늘 할당량의 빈자리에 들어간다. 할당량을 넘기면 자리가 하나씩 늘어난다
+function Filled({ p, tone }) {
+  const left = p.quota - p.count, all = Math.max(p.quota, p.count), from = Math.max(0, all - 5) // 많으면 마지막 다섯 개만
+  return <div className="fill"><div>
+    <span className="pieces" aria-hidden="true">{Array.from({ length: all - from }, (_, i) => i + from).map((i) =>
+      <span key={i} className={i === p.count - 1 ? 'slot landing' : 'slot'}><img src="icons/puzzle.png" alt="" className={i < p.count - 1 ? 'got' : ''} />
+        {i === p.count - 1 && <img src="icons/puzzle.png" alt="" className="got fresh" />}</span>)}</span>
+    <b>{p.stamped ? `오늘 ${p.count}번째 조각이에요. 스탬프는 이미 받았어요.` : tone === 'stick' ? `하나 끝냈어요. 할당량까지 ${left}개 남았으니 이어서 하세요.` : `한 조각을 채웠어요! ${left}개만 더 하면 스탬프예요.`}</b>
+  </div></div>
 }
 
 function Won({ p, state, act, refresh, onClose }) {
